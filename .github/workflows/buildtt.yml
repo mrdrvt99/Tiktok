@@ -118,13 +118,29 @@ jobs:
           fi
           INFINITOK_VERSION="$(printf '%s' "$INFINITOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
 
+          asjtok_files=(resources/ASJTok-*.deb)
+          if [[ ${#asjtok_files[@]} -eq 0 ]]; then
+            echo "::error::Tweak file not found for ASJTok (expected resources/ASJTok-*.deb)"
+            exit 1
+          fi
+          ASJTOK_DEB="${asjtok_files[0]}"
+          ASJTOK_VERSION=$(echo "$ASJTOK_DEB" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')
+          if [[ -z "$ASJTOK_VERSION" || "$ASJTOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $ASJTOK_DEB"
+            exit 1
+          fi
+          ASJTOK_VERSION="$(printf '%s' "$ASJTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
           echo "GTOK_DEB=$GTOK_DEB" >> "$GITHUB_ENV"
           echo "GTOK_VERSION=$GTOK_VERSION" >> "$GITHUB_ENV"
           echo "INFINITOK_DEB=$INFINITOK_DEB" >> "$GITHUB_ENV"
           echo "INFINITOK_VERSION=$INFINITOK_VERSION" >> "$GITHUB_ENV"
+          echo "ASJTOK_DEB=$ASJTOK_DEB" >> "$GITHUB_ENV"
+          echo "ASJTOK_VERSION=$ASJTOK_VERSION" >> "$GITHUB_ENV"
 
           echo "Selected GTok      → $GTOK_DEB (v$GTOK_VERSION)"
           echo "Selected Infinitok → $INFINITOK_DEB (v$INFINITOK_VERSION)"
+          echo "Selected ASJTok    → $ASJTOK_DEB (v$ASJTOK_VERSION)"
 
       - name: Cache zxPluginsInject
         id: zx_cache
@@ -231,20 +247,23 @@ jobs:
               -o "$ipa_name" \
               -f "zxPluginsInject.dylib" "$deb" "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" \
               -n "$DISPLAY_NAME" \
-              -b "$bundle_id"
+              -b "$bundle_id" >/dev/null
 
-            echo "$ipa_name"
+            printf '%s\n' "$ipa_name"
           }
 
           GTOK_IPA=$(inject_one "$GTOK_DEB" "$GTOK_VERSION" "GTok")
           INFINITOK_IPA=$(inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok")
+          ASJTOK_IPA=$(inject_one "$ASJTOK_DEB" "$ASJTOK_VERSION" "ASJTok")
 
           echo "GTOK_IPA=$GTOK_IPA" >> "$GITHUB_ENV"
           echo "INFINITOK_IPA=$INFINITOK_IPA" >> "$GITHUB_ENV"
+          echo "ASJTOK_IPA=$ASJTOK_IPA" >> "$GITHUB_ENV"
 
           echo "Built:"
           echo "  • $GTOK_IPA"
           echo "  • $INFINITOK_IPA"
+          echo "  • $ASJTOK_IPA"
 
       - name: Create a Draft Release
         env:
@@ -256,18 +275,19 @@ jobs:
             i=$(( i + 1 ))
           done
 
-          title="${DISPLAY_NAME}_${APP_VERSION}_GTok-${GTOK_VERSION}_Infinitok-${INFINITOK_VERSION}"
+          title="${DISPLAY_NAME}_${APP_VERSION}_GTok-${GTOK_VERSION}_Infinitok-${INFINITOK_VERSION}_ASJTok-${ASJTOK_VERSION}"
 
           gh release create "tt-ipa${i}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$title" \
             --draft \
             "$GTOK_IPA" \
-            "$INFINITOK_IPA"
+            "$INFINITOK_IPA" \
+            "$ASJTOK_IPA"
 
           echo "Created draft release: tt-ipa${i}"
           echo "  Title: $title"
-          echo "  Assets: $GTOK_IPA , $INFINITOK_IPA"
+          echo "  Assets: $GTOK_IPA , $INFINITOK_IPA , $ASJTOK_IPA"
 
       - name: Job Summary
         run: |
@@ -278,6 +298,7 @@ jobs:
             echo
             echo "- **GTok** \`${GTOK_VERSION}\` → \`${GTOK_IPA}\`"
             echo "- **Infinitok** \`${INFINITOK_VERSION}\` → \`${INFINITOK_IPA}\`"
+            echo "- **ASJTok** \`${ASJTOK_VERSION}\` → \`${ASJTOK_IPA}\`"
             echo
             echo '### 🚀 Draft Release'
             echo

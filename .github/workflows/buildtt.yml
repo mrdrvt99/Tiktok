@@ -231,9 +231,7 @@ jobs:
           fi
 
           inject_one() {
-            local deb="$1"
-            local version="$2"
-            local label="$3"
+            local deb="$1" version="$2" label="$3" var="$4"
 
             if [[ ! -e "$deb" ]]; then
               echo "::error::Tweak file $deb not found!"
@@ -241,29 +239,27 @@ jobs:
             fi
 
             local ipa_name="${safe_name}_${APP_VERSION}_${label}_${version}.ipa"
-            echo "Building $label IPA → $ipa_name" >&2
 
+            echo "::group::Building $label IPA → $ipa_name"
             cyan -i app.ipa \
               -o "$ipa_name" \
-              -f "zxPluginsInject.dylib" "$deb" "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" \
+              -f "${common_files[@]}" "$deb" \
               -n "$DISPLAY_NAME" \
-              -b "$bundle_id" >/dev/null
+              -b "$bundle_id"
+            echo "::endgroup::"
 
-            printf '%s\n' "$ipa_name"
+            if [[ ! -f "$ipa_name" ]]; then
+              echo "::error::Build failed: $ipa_name was not produced"
+              exit 1
+            fi
+
+            echo "${var}=${ipa_name}" >> "$GITHUB_ENV"
+            echo "Built: $ipa_name"
           }
 
-          GTOK_IPA=$(inject_one "$GTOK_DEB" "$GTOK_VERSION" "GTok")
-          INFINITOK_IPA=$(inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok")
-          ASJTOK_IPA=$(inject_one "$ASJTOK_DEB" "$ASJTOK_VERSION" "ASJTok")
-
-          echo "GTOK_IPA=$GTOK_IPA" >> "$GITHUB_ENV"
-          echo "INFINITOK_IPA=$INFINITOK_IPA" >> "$GITHUB_ENV"
-          echo "ASJTOK_IPA=$ASJTOK_IPA" >> "$GITHUB_ENV"
-
-          echo "Built:"
-          echo "  • $GTOK_IPA"
-          echo "  • $INFINITOK_IPA"
-          echo "  • $ASJTOK_IPA"
+          inject_one "$GTOK_DEB"      "$GTOK_VERSION"      "GTok"      GTOK_IPA
+          inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok" INFINITOK_IPA
+          inject_one "$ASJTOK_DEB"    "$ASJTOK_VERSION"    "ASJTok"    ASJTOK_IPA
 
       - name: Create a Draft Release
         env:

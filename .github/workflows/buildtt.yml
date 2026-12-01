@@ -275,7 +275,7 @@ jobs:
             i=$(( i + 1 ))
           done
 
-          title="${DISPLAY_NAME}_${APP_VERSION}_GTok-${GTOK_VERSION}_Infinitok-${INFINITOK_VERSION}_ASJTok-${ASJTOK_VERSION}"
+          title="${DISPLAY_NAME}_${APP_VERSION}"
 
           gh release create "tt-ipa${i}" \
             --repo "$GITHUB_REPOSITORY" \

@@ -88,24 +88,43 @@ jobs:
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Get Tweak Version
+      - name: Discover Tweaks
         run: |
           shopt -s nullglob
-          files=(resources/com.gtok.rootless_*.deb)
-          if [[ ${#files[@]} -eq 0 ]]; then
+
+          gtok_files=(resources/com.gtok.rootless_*.deb)
+          if [[ ${#gtok_files[@]} -eq 0 ]]; then
             echo "::error::Tweak file not found for GTok (expected resources/com.gtok.rootless_*.deb)"
             exit 1
           fi
-          DEB_FILE="${files[0]}"
-          VERSION=$(echo "$DEB_FILE" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
-          if [[ -z "$VERSION" || "$VERSION" == *"/"* ]]; then
-            echo "::error::Could not extract version from $DEB_FILE"
+          GTOK_DEB="${gtok_files[0]}"
+          GTOK_VERSION=$(echo "$GTOK_DEB" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
+          if [[ -z "$GTOK_VERSION" || "$GTOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $GTOK_DEB"
             exit 1
           fi
-          VERSION="$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
-          echo "TWEAK_DEB=$DEB_FILE" >> "$GITHUB_ENV"
-          echo "TWEAK_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "Selected tweak: GTok → $DEB_FILE (v$VERSION)"
+          GTOK_VERSION="$(printf '%s' "$GTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
+          infinitok_files=(resources/com.mod4.infinitok_*.deb)
+          if [[ ${#infinitok_files[@]} -eq 0 ]]; then
+            echo "::error::Tweak file not found for Infinitok (expected resources/com.mod4.infinitok_*.deb)"
+            exit 1
+          fi
+          INFINITOK_DEB="${infinitok_files[0]}"
+          INFINITOK_VERSION=$(echo "$INFINITOK_DEB" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')
+          if [[ -z "$INFINITOK_VERSION" || "$INFINITOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $INFINITOK_DEB"
+            exit 1
+          fi
+          INFINITOK_VERSION="$(printf '%s' "$INFINITOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
+          echo "GTOK_DEB=$GTOK_DEB" >> "$GITHUB_ENV"
+          echo "GTOK_VERSION=$GTOK_VERSION" >> "$GITHUB_ENV"
+          echo "INFINITOK_DEB=$INFINITOK_DEB" >> "$GITHUB_ENV"
+          echo "INFINITOK_VERSION=$INFINITOK_VERSION" >> "$GITHUB_ENV"
+
+          echo "Selected GTok      → $GTOK_DEB (v$GTOK_VERSION)"
+          echo "Selected Infinitok → $INFINITOK_DEB (v$INFINITOK_VERSION)"
 
       - name: Cache zxPluginsInject
         id: zx_cache
@@ -171,34 +190,61 @@ jobs:
             exit 1
           fi
 
-      - name: Inject Into IPA
+      - name: Inject Into IPAs
         env:
           DISPLAY_NAME: ${{ inputs.display_name }}
           BUNDLE_ID_INPUT: ${{ inputs.bundle_id }}
         run: |
-          tweaks=(
+          set -euo pipefail
+
+          common_files=(
             "zxPluginsInject.dylib"
-            "$TWEAK_DEB"
             "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex"
           )
-          for t in "${tweaks[@]}"; do
-            if [[ ! -e "$t" ]]; then
-              echo "::error::Tweak/extension file $t not found!"
+          for f in "${common_files[@]}"; do
+            if [[ ! -e "$f" ]]; then
+              echo "::error::Required file $f not found!"
               exit 1
             fi
           done
+
           bundle_id="${BUNDLE_ID_INPUT:-com.zhiliaoapp.musically}"
           safe_name="$(printf '%s' "$DISPLAY_NAME" | tr '/' '_')"
           if [[ -z "$safe_name" ]]; then
             safe_name="TikTok"
           fi
-          ipa_name="${safe_name}_${APP_VERSION}_${TWEAK_VERSION}.ipa"
-          cyan -i app.ipa \
-            -o "$ipa_name" \
-            -f "${tweaks[@]}" \
-            -n "$DISPLAY_NAME" \
-            -b "$bundle_id"
-          echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
+
+          inject_one() {
+            local deb="$1"
+            local version="$2"
+            local label="$3"
+
+            if [[ ! -e "$deb" ]]; then
+              echo "::error::Tweak file $deb not found!"
+              exit 1
+            fi
+
+            local ipa_name="${safe_name}_${APP_VERSION}_${label}_${version}.ipa"
+            echo "Building $label IPA → $ipa_name"
+
+            cyan -i app.ipa \
+              -o "$ipa_name" \
+              -f "zxPluginsInject.dylib" "$deb" "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" \
+              -n "$DISPLAY_NAME" \
+              -b "$bundle_id"
+
+            echo "$ipa_name"
+          }
+
+          GTOK_IPA=$(inject_one "$GTOK_DEB" "$GTOK_VERSION" "GTok")
+          INFINITOK_IPA=$(inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok")
+
+          echo "GTOK_IPA=$GTOK_IPA" >> "$GITHUB_ENV"
+          echo "INFINITOK_IPA=$INFINITOK_IPA" >> "$GITHUB_ENV"
+
+          echo "Built:"
+          echo "  • $GTOK_IPA"
+          echo "  • $INFINITOK_IPA"
 
       - name: Create a Draft Release
         env:
@@ -209,16 +255,29 @@ jobs:
           while gh release view "tt-ipa${i}" --repo "$GITHUB_REPOSITORY" &>/dev/null; do
             i=$(( i + 1 ))
           done
+
+          title="${DISPLAY_NAME}_${APP_VERSION}_GTok-${GTOK_VERSION}_Infinitok-${INFINITOK_VERSION}"
+
           gh release create "tt-ipa${i}" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "${DISPLAY_NAME}_${APP_VERSION}_${TWEAK_VERSION}" \
+            --title "$title" \
             --draft \
-            "$IPA_NAME"
+            "$GTOK_IPA" \
+            "$INFINITOK_IPA"
+
+          echo "Created draft release: tt-ipa${i}"
+          echo "  Title: $title"
+          echo "  Assets: $GTOK_IPA , $INFINITOK_IPA"
 
       - name: Job Summary
         run: |
           {
             echo '### 🛠️ Build IPA Complete!'
+            echo
+            echo '### Built IPAs'
+            echo
+            echo "- **GTok** \`${GTOK_VERSION}\` → \`${GTOK_IPA}\`"
+            echo "- **Infinitok** \`${INFINITOK_VERSION}\` → \`${INFINITOK_IPA}\`"
             echo
             echo '### 🚀 Draft Release'
             echo

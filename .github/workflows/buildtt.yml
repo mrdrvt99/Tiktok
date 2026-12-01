@@ -241,7 +241,7 @@ jobs:
             fi
 
             local ipa_name="${safe_name}_${APP_VERSION}_${label}_${version}.ipa"
-            echo "Building $label IPA → $ipa_name"
+            echo "Building $label IPA → $ipa_name" >&2
 
             cyan -i app.ipa \
               -o "$ipa_name" \

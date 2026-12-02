@@ -1,0 +1,130 @@
+{
+  "name": "TikTok Tweaks",
+  "identifier": "com.mrdrvt99.tiktok",
+  "apiVersion": "v2",
+  "subtitle": "Automated TikTok IPA builds",
+  "description": "AltStore/Feather/SideStore/LiveContainer source for TikTok (GTok, Infinitok, ASJTok).",
+  "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
+  "website": "https://github.com/mrdrvt99/Tiktok",
+  "sourceURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/apps.json",
+  "apps": [
+    {
+      "name": "TikTok (GTok)",
+      "bundleIdentifier": "com.zhiliaoapp.musically.gtok",
+      "developerName": "GTok",
+      "subtitle": "TikTok + GTok",
+      "localizedDescription": "TikTok pre-patched with GTok.",
+      "category": "social",
+      "version": "48.0.0",
+      "versionDate": "2026-12-02T12:38:26Z",
+      "versionDescription": "TikTok 48.0.0 with GTok",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_GTok_2.6.1.ipa",
+      "size": 554789819,
+      "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
+      "tintColor": "FE2C55",
+      "screenshotURLs": [],
+      "appPermissions": {
+        "entitlements": [
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.developer.group-session",
+          "com.apple.developer.networking.multicast",
+          "com.apple.developer.networking.wifi-info",
+          "com.apple.developer.siri",
+          "com.apple.security.application-groups",
+          "keychain-access-groups"
+        ],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "48.0.0",
+          "date": "2026-12-02T12:38:26Z",
+          "localizedDescription": "TikTok 48.0.0 with GTok",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_GTok_2.6.1.ipa",
+          "size": 554789819,
+          "minOSVersion": "15.0"
+        }
+      ]
+    },
+    {
+      "name": "TikTok (Infinitok)",
+      "bundleIdentifier": "com.zhiliaoapp.musically.infinitok",
+      "developerName": "Infinitok",
+      "subtitle": "TikTok + Infinitok",
+      "localizedDescription": "TikTok pre-patched with Infinitok.",
+      "category": "social",
+      "version": "48.0.0",
+      "versionDate": "2026-12-02T12:38:20Z",
+      "versionDescription": "TikTok 48.0.0 with Infinitok",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_Infinitok_1.0.1.ipa",
+      "size": 548150326,
+      "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
+      "tintColor": "FE2C55",
+      "screenshotURLs": [],
+      "appPermissions": {
+        "entitlements": [
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.developer.group-session",
+          "com.apple.developer.networking.multicast",
+          "com.apple.developer.networking.wifi-info",
+          "com.apple.developer.siri",
+          "com.apple.security.application-groups",
+          "keychain-access-groups"
+        ],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "48.0.0",
+          "date": "2026-12-02T12:38:20Z",
+          "localizedDescription": "TikTok 48.0.0 with Infinitok",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_Infinitok_1.0.1.ipa",
+          "size": 548150326,
+          "minOSVersion": "15.0"
+        }
+      ]
+    },
+    {
+      "name": "TikTok (ASJTok)",
+      "bundleIdentifier": "com.zhiliaoapp.musically.asjtok",
+      "developerName": "ASJTok",
+      "subtitle": "TikTok + ASJTok",
+      "localizedDescription": "TikTok pre-patched with ASJTok.",
+      "category": "social",
+      "version": "48.0.0",
+      "versionDate": "2026-12-02T12:38:24Z",
+      "versionDescription": "TikTok 48.0.0 with ASJTok",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_ASJTok_1.4.1.ipa",
+      "size": 549259436,
+      "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
+      "tintColor": "FE2C55",
+      "screenshotURLs": [],
+      "appPermissions": {
+        "entitlements": [
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.developer.group-session",
+          "com.apple.developer.networking.multicast",
+          "com.apple.developer.networking.wifi-info",
+          "com.apple.developer.siri",
+          "com.apple.security.application-groups",
+          "keychain-access-groups"
+        ],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "48.0.0",
+          "date": "2026-12-02T12:38:24Z",
+          "localizedDescription": "TikTok 48.0.0 with ASJTok",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa5/TikTok_48.0.0_ASJTok_1.4.1.ipa",
+          "size": 549259436,
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

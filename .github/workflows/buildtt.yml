@@ -261,7 +261,7 @@ jobs:
           inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok" INFINITOK_IPA
           inject_one "$ASJTOK_DEB"    "$ASJTOK_VERSION"    "ASJTok"    ASJTOK_IPA
 
-      - name: Create a Draft Release
+      - name: Create Release
         env:
           GH_TOKEN: ${{ github.token }}
           DISPLAY_NAME: ${{ inputs.display_name }}
@@ -276,14 +276,35 @@ jobs:
           gh release create "tt-ipa${i}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$title" \
-            --draft \
             "$GTOK_IPA" \
             "$INFINITOK_IPA" \
             "$ASJTOK_IPA"
 
-          echo "Created draft release: tt-ipa${i}"
-          echo "  Title: $title"
-          echo "  Assets: $GTOK_IPA , $INFINITOK_IPA , $ASJTOK_IPA"
+          echo "RELEASE_TAG=tt-ipa${i}" >> "$GITHUB_ENV"
+          echo "Created release: tt-ipa${i}"
+
+      - name: Update AltStore Source JSON
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sleep 5
+          python3 scripts/altstore_repos.py
+
+      - name: Commit and Push AltStore JSON
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(altstore): update TikTok source"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "No changes to apps.json"
+          fi
 
       - name: Job Summary
         run: |

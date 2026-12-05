@@ -1,0 +1,334 @@
+name: Build TikTok IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "URL to the decrypted TikTok IPA file"
+        default: ""
+        required: true
+        type: string
+
+      display_name:
+        description: "App Name (Optional)"
+        default: "TikTok"
+        required: true
+        type: string
+
+      bundle_id:
+        description: "Bundle ID (Optional)"
+        default: "com.zhiliaoapp.musically"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build IPA
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      SDK_VERSION: '26.5'
+      ZXPI_MIN_IOS: '14.0'
+
+    steps:
+      - name: Hide Sensitive Inputs
+        uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          exclude_inputs: display_name,bundle_id
+
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download and Validate IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          download() {
+            rm -f "$2"
+            if wget --quiet --no-verbose --tries=3 --waitretry=2 -O "$2" "$1"; then
+              return 0
+            fi
+            echo "::warning::wget failed for $2, retrying with curl"
+            rm -f "$2"
+            curl --fail --location --silent --show-error --retry 3 --retry-delay 2 -o "$2" "$1"
+          }
+          download "$IPA_URL" app.ipa
+          file_type=$(file --mime-type -b app.ipa)
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::Validation failed: The downloaded file is not a valid IPA. Detected type: $file_type."
+            exit 1
+          fi
+
+      - name: Get App Version
+        run: |
+          plist_entry="$(unzip -Z1 app.ipa | grep -m1 -E '^Payload/[^/]+\.app/Info\.plist$' || true)"
+          if [[ -z "$plist_entry" ]]; then
+            echo "::error::Could not find app bundle in Payload/"
+            exit 1
+          fi
+          plist_dir="$RUNNER_TEMP/appplist"
+          mkdir -p "$plist_dir"
+          unzip -q -j -o app.ipa "$plist_entry" -d "$plist_dir"
+          version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist_dir/Info.plist" | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
+          rm -rf "$plist_dir"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not read CFBundleShortVersionString from the IPA's Info.plist"
+            exit 1
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Discover Tweaks
+        run: |
+          shopt -s nullglob
+
+          gtok_files=(resources/com.gtok.rootless_*.deb)
+          if [[ ${#gtok_files[@]} -ne 1 ]]; then
+            echo "::error::Expected exactly one GTok tweak file in resources/, found ${#gtok_files[@]}"
+            exit 1
+          fi
+          GTOK_DEB="${gtok_files[0]}"
+          GTOK_VERSION=$(echo "$GTOK_DEB" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
+          if [[ -z "$GTOK_VERSION" || "$GTOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $GTOK_DEB"
+            exit 1
+          fi
+          GTOK_VERSION="$(printf '%s' "$GTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
+          infinitok_files=(resources/com.mod4.infinitok_*.deb)
+          if [[ ${#infinitok_files[@]} -ne 1 ]]; then
+            echo "::error::Expected exactly one Infinitok tweak file in resources/, found ${#infinitok_files[@]}"
+            exit 1
+          fi
+          INFINITOK_DEB="${infinitok_files[0]}"
+          INFINITOK_VERSION=$(echo "$INFINITOK_DEB" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')
+          if [[ -z "$INFINITOK_VERSION" || "$INFINITOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $INFINITOK_DEB"
+            exit 1
+          fi
+          INFINITOK_VERSION="$(printf '%s' "$INFINITOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
+          asjtok_files=(resources/ASJTok-*.deb)
+          if [[ ${#asjtok_files[@]} -ne 1 ]]; then
+            echo "::error::Expected exactly one ASJTok tweak file in resources/, found ${#asjtok_files[@]}"
+            exit 1
+          fi
+          ASJTOK_DEB="${asjtok_files[0]}"
+          ASJTOK_VERSION=$(echo "$ASJTOK_DEB" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')
+          if [[ -z "$ASJTOK_VERSION" || "$ASJTOK_VERSION" == *"/"* ]]; then
+            echo "::error::Could not extract version from $ASJTOK_DEB"
+            exit 1
+          fi
+          ASJTOK_VERSION="$(printf '%s' "$ASJTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+
+          echo "GTOK_DEB=$GTOK_DEB" >> "$GITHUB_ENV"
+          echo "GTOK_VERSION=$GTOK_VERSION" >> "$GITHUB_ENV"
+          echo "INFINITOK_DEB=$INFINITOK_DEB" >> "$GITHUB_ENV"
+          echo "INFINITOK_VERSION=$INFINITOK_VERSION" >> "$GITHUB_ENV"
+          echo "ASJTOK_DEB=$ASJTOK_DEB" >> "$GITHUB_ENV"
+          echo "ASJTOK_VERSION=$ASJTOK_VERSION" >> "$GITHUB_ENV"
+
+          echo "Selected GTok      → $GTOK_DEB (v$GTOK_VERSION)"
+          echo "Selected Infinitok → $INFINITOK_DEB (v$INFINITOK_VERSION)"
+          echo "Selected ASJTok    → $ASJTOK_DEB (v$ASJTOK_VERSION)"
+
+      - name: Cache zxPluginsInject
+        id: zx_cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/zxPluginsInject.dylib
+          key: zxPluginsInject-${{ runner.os }}-v1
+
+      - name: Install Dependencies
+        if: steps.zx_cache.outputs.cache-hit != 'true'
+        run: brew install make ldid
+
+      - name: Set PATH Environment Variables
+        if: steps.zx_cache.outputs.cache-hit != 'true'
+        run: |
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "THEOS=${{ github.workspace }}/theos" >> "$GITHUB_ENV"
+
+      - name: Cache Theos
+        if: steps.zx_cache.outputs.cache-hit != 'true'
+        id: theos_cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/theos
+          key: theos-${{ runner.os }}
+
+      - name: Install Theos
+        if: steps.zx_cache.outputs.cache-hit != 'true' && steps.theos_cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --quiet --recursive https://github.com/theos/theos.git "$THEOS"
+
+      - name: Download iOS SDK
+        if: steps.zx_cache.outputs.cache-hit != 'true' && steps.theos_cache.outputs.cache-hit != 'true'
+        run: |
+          sdk_repo="$RUNNER_TEMP/iOS-SDKs"
+          git clone --quiet --depth=1 -n --filter=tree:0 https://github.com/xybp888/iOS-SDKs.git "$sdk_repo"
+          cd "$sdk_repo"
+          git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk"
+          git checkout
+          mkdir -p "$THEOS/sdks"
+          mv "iPhoneOS${SDK_VERSION}.sdk" "$THEOS/sdks/"
+          test -d "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
+          rm -rf "$sdk_repo"
+
+      - name: Clone and Build zxPluginsInject
+        if: steps.zx_cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --quiet --depth=1 --recurse-submodules https://github.com/royerlraph79/zxPluginsInject.git
+          cd zxPluginsInject && make FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless TARGET=iphone:clang:${SDK_VERSION}:${ZXPI_MIN_IOS}
+          mv .theos/obj/*.dylib ${{ github.workspace }}/zxPluginsInject.dylib
+
+      - name: Install cyan
+        run: |
+          if ! command -v cyan &> /dev/null; then
+            pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+          fi
+
+      - name: Clone OpenTikTokSafariExtension
+        run: |
+          git clone --quiet --depth=1 https://github.com/BillyCurtis/OpenTikTokSafariExtension.git
+          if [[ ! -d "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" ]]; then
+            echo "::error::OpenTikTokSafariExtension.appex not found after clone!"
+            exit 1
+          fi
+
+      - name: Inject Into IPAs
+        env:
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          BUNDLE_ID_INPUT: ${{ inputs.bundle_id }}
+        run: |
+          set -euo pipefail
+
+          common_files=(
+            "zxPluginsInject.dylib"
+            "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex"
+          )
+          for f in "${common_files[@]}"; do
+            if [[ ! -e "$f" ]]; then
+              echo "::error::Required file $f not found!"
+              exit 1
+            fi
+          done
+
+          bundle_id="${BUNDLE_ID_INPUT:-com.zhiliaoapp.musically}"
+          safe_name="$(printf '%s' "$DISPLAY_NAME" | tr ' /' '__')"
+          if [[ -z "$safe_name" ]]; then
+            safe_name="TikTok"
+          fi
+
+          inject_one() {
+            local deb="$1" version="$2" label="$3" var="$4"
+
+            if [[ ! -e "$deb" ]]; then
+              echo "::error::Tweak file $deb not found!"
+              exit 1
+            fi
+
+            local ipa_name="${safe_name}_${APP_VERSION}_${label}_${version}.ipa"
+
+            echo "::group::Building $label IPA → $ipa_name"
+            cyan -i app.ipa \
+              -o "$ipa_name" \
+              -f "${common_files[@]}" "$deb" \
+              -n "$DISPLAY_NAME" \
+              -b "$bundle_id"
+            echo "::endgroup::"
+
+            if [[ ! -f "$ipa_name" ]]; then
+              echo "::error::Build failed: $ipa_name was not produced"
+              exit 1
+            fi
+
+            echo "${var}=${ipa_name}" >> "$GITHUB_ENV"
+            echo "Built: $ipa_name"
+          }
+
+          inject_one "$GTOK_DEB"      "$GTOK_VERSION"      "GTok"      GTOK_IPA
+          inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok" INFINITOK_IPA
+          inject_one "$ASJTOK_DEB"    "$ASJTOK_VERSION"    "ASJTok"    ASJTOK_IPA
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+        run: |
+          tag="tt-ipa-${APP_VERSION}"
+          title="${DISPLAY_NAME}_${APP_VERSION}"
+
+          files=("$GTOK_IPA" "$INFINITOK_IPA" "$ASJTOK_IPA")
+          for f in "${files[@]}"; do
+            [[ -f "$f" ]] || { echo "::error::Missing $f"; exit 1; }
+          done
+
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$tag\") | .id" |
+          while read -r id; do
+            echo "Deleting existing release $id for $tag"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Deleting stale tag $tag"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"
+          fi
+
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$title" \
+            "${files[@]}"
+
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Created release: $tag"
+
+      - name: Update AltStore Source JSON
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sleep 5
+          python3 scripts/altstore_repos.py
+
+      - name: Commit and Push AltStore JSON
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(altstore): update TikTok source"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "No changes to apps.json"
+          fi
+
+      - name: Job Summary
+        run: |
+          {
+            echo '### 🛠️ Build IPA Complete!'
+            echo
+            echo '### Built IPAs'
+            echo
+            echo "- **GTok** \`${GTOK_VERSION}\` → \`${GTOK_IPA}\`"
+            echo "- **Infinitok** \`${INFINITOK_VERSION}\` → \`${INFINITOK_IPA}\`"
+            echo "- **ASJTok** \`${ASJTOK_VERSION}\` → \`${ASJTOK_IPA}\`"
+            echo
+            echo '### 🚀 Release'
+            echo
+            echo "Release \`${RELEASE_TAG}\` has been created: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases"
+          } >> "$GITHUB_STEP_SUMMARY"

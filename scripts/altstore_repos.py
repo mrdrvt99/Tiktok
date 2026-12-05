@@ -151,8 +151,8 @@ def build_client_source(client_key: str, cfg: dict, releases: list[dict]) -> dic
         }
         client_apps.append(app_entry)
         
-        if not client_apps:
-            raise SystemExit("No matching releases found, apps.json left unchanged")
+    if not client_apps:
+        raise SystemExit("No matching releases found, apps.json left unchanged")
 
     source_json = {
         "name": cfg["title"],

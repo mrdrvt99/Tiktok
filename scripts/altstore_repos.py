@@ -2,13 +2,19 @@ import argparse
 import json
 import os
 import re
+import tempfile
+import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 OWNER = "mrdrvt99"
 REPO = "Tiktok"
 RAW_BASE = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/main"
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+API_URL = f"https://api.github.com/repos/{OWNER}/{REPO}/releases"
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "apps.json"
 
 CLIENTS = {
     "tiktok": {
@@ -19,15 +25,15 @@ CLIENTS = {
         "description": "AltStore/Feather/SideStore/LiveContainer source for TikTok (GTok, Infinitok, ASJTok).",
         "icon": f"{RAW_BASE}/assets/TikTok.png",
         "tint": "FE2C55",
-        "keywords": ["tiktok", "tt-ipa"],
+        "keywords": ["tt-ipa"],
         "exclude": [],
     },
 }
 
 TWEAKS = [
-    {"key": "gtok",      "label": "GTok",      "dev": "GTok",      "bundle_suffix": "gtok"},
+    {"key": "gtok", "label": "GTok", "dev": "GTok", "bundle_suffix": "gtok"},
     {"key": "infinitok", "label": "Infinitok", "dev": "Infinitok", "bundle_suffix": "infinitok"},
-    {"key": "asjtok",    "label": "ASJTok",    "dev": "ASJTok",    "bundle_suffix": "asjtok"},
+    {"key": "asjtok", "label": "ASJTok", "dev": "ASJTok", "bundle_suffix": "asjtok"},
 ]
 
 COMMON_ENTITLEMENTS = [
@@ -41,18 +47,74 @@ COMMON_ENTITLEMENTS = [
     "get-task-allow",
 ]
 
+ASSET_RE = re.compile(
+    r"^.+?_(?P<app_version>\d+(?:\.\d+)*)_"
+    r"(?P<tweak>GTok|Infinitok|ASJTok)_"
+    r"(?P<tweak_version>[A-Za-z0-9.+~-]+)"
+    r"(?:-dup)?\.ipa$",
+    re.IGNORECASE,
+)
+
+
+def parse_date(value):
+    if not value:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def atomic_write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(path)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+
 
 def fetch_releases():
     releases = []
     page = 1
     while True:
-        url = f"https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=100&page={page}"
-        req = urllib.request.Request(url)
-        req.add_header("Accept", "application/vnd.github+json")
+        request = urllib.request.Request(
+            f"{API_URL}?per_page=100&page={page}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "AltStore-Source-Generator",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
         if GITHUB_TOKEN:
-            req.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
-        with urllib.request.urlopen(req) as resp:
-            batch = json.loads(resp.read().decode("utf-8"))
+            request.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                batch = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"GitHub API returned HTTP {error.code}: {detail}") from error
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"GitHub API connection failed: {error.reason}") from error
+        except json.JSONDecodeError as error:
+            raise RuntimeError("GitHub API returned invalid JSON") from error
+
+        if not isinstance(batch, list):
+            raise RuntimeError("Unexpected GitHub releases API response")
+
         releases.extend(batch)
         if len(batch) < 100:
             break
@@ -60,75 +122,95 @@ def fetch_releases():
     return releases
 
 
-def extract_version(filename: str, tag_name: str, tweak_key: str) -> str:
-    stem = Path(filename).stem
-    pattern = rf"^[A-Za-z0-9._-]+?_(\d+\.\d+(?:\.\d+)*)_{re.escape(tweak_key)}_"
-    m = re.search(pattern, stem, re.IGNORECASE)
-    if m:
-        return m.group(1)
-    m_tag = re.search(r"(\d+\.\d+(?:\.\d+)*)", tag_name)
-    if m_tag:
-        return m_tag.group(1)
-    m_any = re.search(r"(\d+\.\d+(?:\.\d+)*)", stem)
-    return m_any.group(1) if m_any else "1.0.0"
+def matches_client(text, cfg):
+    lowered = text.lower()
+    return not any(value.lower() in lowered for value in cfg["exclude"]) and any(
+        value.lower() in lowered for value in cfg["keywords"]
+    )
 
 
-def matches_client(text: str, cfg: dict) -> bool:
-    low = text.lower()
-    if any(ex in low for ex in cfg["exclude"]):
-        return False
-    return any(kw in low for kw in cfg["keywords"])
-
-
-def tweak_bundle_id(base_bundle_id: str, suffix: str) -> str:
+def tweak_bundle_id(base_bundle_id, suffix):
     return f"{base_bundle_id}.{suffix}"
 
 
-def build_client_source(client_key: str, cfg: dict, releases: list[dict]) -> dict:
+def collect_versions(tweak, releases, cfg):
+    found = []
+    expected_prefix = f"https://github.com/{OWNER}/{REPO}/releases/download/"
+
+    for release in releases:
+        if release.get("draft"):
+            continue
+
+        tag = release.get("tag_name", "")
+        release_name = release.get("name", "")
+
+        for asset in release.get("assets", []):
+            filename = asset.get("name", "")
+            if not filename.lower().endswith(".ipa") or "-dup" in filename.lower():
+                continue
+
+            if not matches_client(f"{tag} {release_name} {filename}", cfg):
+                continue
+
+            match = ASSET_RE.fullmatch(filename)
+            if not match or match.group("tweak").lower() != tweak["label"].lower():
+                continue
+
+            download_url = asset.get("browser_download_url", "")
+            size = asset.get("size")
+            date_value = (
+                asset.get("updated_at")
+                or release.get("published_at")
+                or release.get("created_at")
+            )
+
+            if not download_url.startswith(expected_prefix):
+                continue
+            if not isinstance(size, int) or size <= 0 or not date_value:
+                continue
+
+            app_version = match.group("app_version")
+            tweak_version = match.group("tweak_version")
+            version_id = f"{app_version}-{tweak['label']}{tweak_version}"
+
+            found.append({
+                "version": version_id,
+                "date": date_value,
+                "localizedDescription": (
+                    f"TikTok {app_version} with {tweak['label']} {tweak_version}"
+                ),
+                "downloadURL": download_url,
+                "size": size,
+                "minOSVersion": "15.0",
+                "_identity": (app_version, tweak_version),
+            })
+
+    found.sort(key=lambda item: parse_date(item["date"]), reverse=True)
+
+    unique = []
+    seen = set()
+    for item in found:
+        identity = item.pop("_identity")
+        if identity in seen:
+            continue
+        seen.add(identity)
+        unique.append(item)
+
+    return unique
+
+
+def build_client_source(client_key, cfg, releases):
     client_apps = []
 
     for tweak in TWEAKS:
-        versions = []
-        for rel in releases:
-            if rel.get("draft"):
-                continue
-            tag = rel.get("tag_name", "")
-            rel_name = rel.get("name", "")
+        versions = collect_versions(tweak, releases, cfg)
+        if not versions:
+            raise RuntimeError(
+                f"No matching release assets found for {tweak['label']}; apps.json was not changed"
+            )
 
-            for asset in rel.get("assets", []):
-                asset_name = asset.get("name", "")
-                if not asset_name.lower().endswith(".ipa"):
-                    continue
-
-                combined_context = f"{tag} {rel_name} {asset_name}"
-                if not matches_client(combined_context, cfg):
-                    continue
-                if tweak["key"] not in asset_name.lower():
-                    continue
-
-                ver = extract_version(asset_name, tag, tweak["key"])
-                date_str = asset.get("updated_at") or rel.get("published_at")
-                versions.append({
-                    "version": ver,
-                    "date": date_str,
-                    "localizedDescription": f"TikTok {ver} with {tweak['label']}",
-                    "downloadURL": asset["browser_download_url"],
-                    "size": asset["size"],
-                    "minOSVersion": "15.0",
-                })
-
-        seen = set()
-        unique_versions = []
-        for v in sorted(versions, key=lambda x: x["date"], reverse=True):
-            if v["version"] not in seen:
-                seen.add(v["version"])
-                unique_versions.append(v)
-
-        if not unique_versions:
-            continue
-
-        latest = unique_versions[0]
-        app_entry = {
+        latest = versions[0]
+        client_apps.append({
             "name": f"TikTok ({tweak['label']})",
             "bundleIdentifier": tweak_bundle_id(cfg["bundle_id"], tweak["bundle_suffix"]),
             "developerName": tweak["dev"],
@@ -147,14 +229,11 @@ def build_client_source(client_key: str, cfg: dict, releases: list[dict]) -> dic
                 "entitlements": COMMON_ENTITLEMENTS,
                 "privacy": {},
             },
-            "versions": unique_versions,
-        }
-        client_apps.append(app_entry)
-        
-    if not client_apps:
-        raise SystemExit("No matching releases found, apps.json left unchanged")
+            "versions": versions,
+        })
+        print(f"[{tweak['label']}] {len(versions)} version(s); latest {latest['version']}")
 
-    source_json = {
+    source = {
         "name": cfg["title"],
         "identifier": cfg["identifier"],
         "apiVersion": "v2",
@@ -166,8 +245,11 @@ def build_client_source(client_key: str, cfg: dict, releases: list[dict]) -> dic
         "apps": client_apps,
         "news": [],
     }
-    Path("apps.json").write_text(json.dumps(source_json, indent=2) + "\n", encoding="utf-8")
-    return source_json
+
+    content = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
+    json.loads(content)
+    atomic_write(OUTPUT, content)
+    return source
 
 
 def main():
@@ -176,8 +258,15 @@ def main():
     args = parser.parse_args()
 
     releases = fetch_releases()
+    if not releases:
+        raise RuntimeError("No published GitHub releases were found")
+
     build_client_source(args.client, CLIENTS[args.client], releases)
+    print("TikTok AltStore source generated successfully")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError) as error:
+        raise SystemExit(f"ERROR: {error}")

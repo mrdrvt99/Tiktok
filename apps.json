@@ -15,11 +15,11 @@
       "subtitle": "TikTok + GTok",
       "localizedDescription": "TikTok pre-patched with GTok.",
       "category": "social",
-      "version": "48.1.0-GTok2.7",
-      "versionDate": "2026-12-08T06:51:13Z",
-      "versionDescription": "TikTok 48.1.0 with GTok 2.7",
-      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.1.0/TikTok_48.1.0_GTok_2.7.ipa",
-      "size": 559219962,
+      "version": "48.2.0-GTok2.7",
+      "versionDate": "2026-12-15T11:48:45Z",
+      "versionDescription": "TikTok 48.2.0 with GTok 2.7",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_GTok_2.7.ipa",
+      "size": 565957432,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
       "tintColor": "FE2C55",
       "screenshotURLs": [],
@@ -37,6 +37,14 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "48.2.0-GTok2.7",
+          "date": "2026-12-15T11:48:45Z",
+          "localizedDescription": "TikTok 48.2.0 with GTok 2.7",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_GTok_2.7.ipa",
+          "size": 565957432,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "48.1.0-GTok2.7",
           "date": "2026-12-08T06:51:13Z",
@@ -62,11 +70,11 @@
       "subtitle": "TikTok + Infinitok",
       "localizedDescription": "TikTok pre-patched with Infinitok.",
       "category": "social",
-      "version": "48.1.0-Infinitok1.0.1",
-      "versionDate": "2026-12-08T06:51:15Z",
-      "versionDescription": "TikTok 48.1.0 with Infinitok 1.0.1",
-      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.1.0/TikTok_48.1.0_Infinitok_1.0.1.ipa",
-      "size": 552426126,
+      "version": "48.2.0-Infinitok1.1.0",
+      "versionDate": "2026-12-15T11:48:41Z",
+      "versionDescription": "TikTok 48.2.0 with Infinitok 1.1.0",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_Infinitok_1.1.0.ipa",
+      "size": 559283375,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
       "tintColor": "FE2C55",
       "screenshotURLs": [],
@@ -84,6 +92,14 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "48.2.0-Infinitok1.1.0",
+          "date": "2026-12-15T11:48:41Z",
+          "localizedDescription": "TikTok 48.2.0 with Infinitok 1.1.0",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_Infinitok_1.1.0.ipa",
+          "size": 559283375,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "48.1.0-Infinitok1.0.1",
           "date": "2026-12-08T06:51:15Z",
@@ -109,11 +125,11 @@
       "subtitle": "TikTok + ASJTok",
       "localizedDescription": "TikTok pre-patched with ASJTok.",
       "category": "social",
-      "version": "48.1.0-ASJTok1.4.1",
-      "versionDate": "2026-12-08T06:51:15Z",
-      "versionDescription": "TikTok 48.1.0 with ASJTok 1.4.1",
-      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.1.0/TikTok_48.1.0_ASJTok_1.4.1.ipa",
-      "size": 553535236,
+      "version": "48.2.0-ASJTok1.4.1",
+      "versionDate": "2026-12-15T11:48:48Z",
+      "versionDescription": "TikTok 48.2.0 with ASJTok 1.4.1",
+      "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_ASJTok_1.4.1.ipa",
+      "size": 560272706,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Tiktok/main/assets/TikTok.png",
       "tintColor": "FE2C55",
       "screenshotURLs": [],
@@ -131,6 +147,14 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "48.2.0-ASJTok1.4.1",
+          "date": "2026-12-15T11:48:48Z",
+          "localizedDescription": "TikTok 48.2.0 with ASJTok 1.4.1",
+          "downloadURL": "https://github.com/mrdrvt99/Tiktok/releases/download/tt-ipa-48.2.0/TikTok_48.2.0_ASJTok_1.4.1.ipa",
+          "size": 560272706,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "48.1.0-ASJTok1.4.1",
           "date": "2026-12-08T06:51:15Z",

@@ -21,6 +21,16 @@ on:
         required: false
         type: string
 
+      tweak:
+        description: "Tweak to build"
+        default: ""
+        required: true
+        type: choice
+        options:
+          - GTok
+          - Infinitok
+          - ASJTok
+
 permissions:
   contents: read
 
@@ -89,58 +99,32 @@ jobs:
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Discover Tweaks
+        env:
+          SELECTED_TWEAK: ${{ inputs.tweak }}
         run: |
           shopt -s nullglob
-
-          gtok_files=(resources/com.gtok.rootless_*.deb)
-          if [[ ${#gtok_files[@]} -ne 1 ]]; then
-            echo "::error::Expected exactly one GTok tweak file in resources/, found ${#gtok_files[@]}"
-            exit 1
-          fi
-          GTOK_DEB="${gtok_files[0]}"
-          GTOK_VERSION=$(echo "$GTOK_DEB" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
-          if [[ -z "$GTOK_VERSION" || "$GTOK_VERSION" == *"/"* ]]; then
-            echo "::error::Could not extract version from $GTOK_DEB"
-            exit 1
-          fi
-          GTOK_VERSION="$(printf '%s' "$GTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
-
-          infinitok_files=(resources/com.mod4.infinitok_*.deb)
-          if [[ ${#infinitok_files[@]} -ne 1 ]]; then
-            echo "::error::Expected exactly one Infinitok tweak file in resources/, found ${#infinitok_files[@]}"
-            exit 1
-          fi
-          INFINITOK_DEB="${infinitok_files[0]}"
-          INFINITOK_VERSION=$(echo "$INFINITOK_DEB" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')
-          if [[ -z "$INFINITOK_VERSION" || "$INFINITOK_VERSION" == *"/"* ]]; then
-            echo "::error::Could not extract version from $INFINITOK_DEB"
-            exit 1
-          fi
-          INFINITOK_VERSION="$(printf '%s' "$INFINITOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
-
-          asjtok_files=(resources/ASJTok-*.deb)
-          if [[ ${#asjtok_files[@]} -ne 1 ]]; then
-            echo "::error::Expected exactly one ASJTok tweak file in resources/, found ${#asjtok_files[@]}"
-            exit 1
-          fi
-          ASJTOK_DEB="${asjtok_files[0]}"
-          ASJTOK_VERSION=$(echo "$ASJTOK_DEB" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')
-          if [[ -z "$ASJTOK_VERSION" || "$ASJTOK_VERSION" == *"/"* ]]; then
-            echo "::error::Could not extract version from $ASJTOK_DEB"
-            exit 1
-          fi
-          ASJTOK_VERSION="$(printf '%s' "$ASJTOK_VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
-
-          echo "GTOK_DEB=$GTOK_DEB" >> "$GITHUB_ENV"
-          echo "GTOK_VERSION=$GTOK_VERSION" >> "$GITHUB_ENV"
-          echo "INFINITOK_DEB=$INFINITOK_DEB" >> "$GITHUB_ENV"
-          echo "INFINITOK_VERSION=$INFINITOK_VERSION" >> "$GITHUB_ENV"
-          echo "ASJTOK_DEB=$ASJTOK_DEB" >> "$GITHUB_ENV"
-          echo "ASJTOK_VERSION=$ASJTOK_VERSION" >> "$GITHUB_ENV"
-
-          echo "Selected GTok      → $GTOK_DEB (v$GTOK_VERSION)"
-          echo "Selected Infinitok → $INFINITOK_DEB (v$INFINITOK_VERSION)"
-          echo "Selected ASJTok    → $ASJTOK_DEB (v$ASJTOK_VERSION)"
+          case "$SELECTED_TWEAK" in
+            "GTok")
+              files=(resources/com.gtok.rootless_*.deb)
+              DEB_FILE="${files[0]}"
+              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
+              ;;
+            "Infinitok")
+              files=(resources/com.mod4.infinitok_*.deb)
+              DEB_FILE="${files[0]}"
+              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')
+              ;;
+            "ASJTok")
+              files=(resources/ASJTok-*.deb)
+              DEB_FILE="${files[0]}"
+              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')
+              ;;
+          esac
+          VERSION="$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
+          echo "SELECTED_DEB=$DEB_FILE" >> "$GITHUB_ENV"
+          echo "SELECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SELECTED_TWEAK=$SELECTED_TWEAK" >> "$GITHUB_ENV"
+          echo "Selected $SELECTED_TWEAK → $DEB_FILE (v$VERSION)"
 
       - name: Cache zxPluginsInject
         id: zx_cache
@@ -257,42 +241,37 @@ jobs:
             echo "Built: $ipa_name"
           }
 
-          inject_one "$GTOK_DEB"      "$GTOK_VERSION"      "GTok"      GTOK_IPA
-          inject_one "$INFINITOK_DEB" "$INFINITOK_VERSION" "Infinitok" INFINITOK_IPA
-          inject_one "$ASJTOK_DEB"    "$ASJTOK_VERSION"    "ASJTok"    ASJTOK_IPA
+          inject_one "$SELECTED_DEB" "$SELECTED_VERSION" "$SELECTED_TWEAK" SELECTED_IPA
 
       - name: Create Release
         env:
           GH_TOKEN: ${{ github.token }}
           DISPLAY_NAME: ${{ inputs.display_name }}
+          TWEAK: ${{ inputs.tweak }}
         run: |
           tag="tt-ipa-${APP_VERSION}"
           title="${DISPLAY_NAME}_${APP_VERSION}"
 
-          files=("$GTOK_IPA" "$INFINITOK_IPA" "$ASJTOK_IPA")
-          for f in "${files[@]}"; do
-            [[ -f "$f" ]] || { echo "::error::Missing $f"; exit 1; }
-          done
+          files=("$SELECTED_IPA")
+          safe_name="$(printf '%s' "$DISPLAY_NAME" | tr ' /' '__')"
 
-          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-            --jq ".[] | select(.tag_name == \"$tag\") | .id" |
-          while read -r id; do
-            echo "Deleting existing release $id for $tag"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-          done
-
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "Deleting stale tag $tag"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"
+          if gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release_assets.txt" 2>/dev/null; then
+            while IFS= read -r old_asset; do
+              gh release delete-asset "$tag" "$old_asset" --yes
+            done < <(grep -F "${safe_name}_${APP_VERSION}_${TWEAK}_" "$RUNNER_TEMP/release_assets.txt" | grep -E '\.ipa$' || true)
           fi
 
-          gh release create "$tag" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$title" \
-            "${files[@]}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              "${files[@]}"
+          fi
 
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "Created release: $tag"
+          echo "Updated release: $tag"
 
       - name: Update AltStore Source JSON
         env:
@@ -322,13 +301,11 @@ jobs:
           {
             echo '### 🛠️ Build IPA Complete!'
             echo
-            echo '### Built IPAs'
+            echo '### Built IPA'
             echo
-            echo "- **GTok** \`${GTOK_VERSION}\` → \`${GTOK_IPA}\`"
-            echo "- **Infinitok** \`${INFINITOK_VERSION}\` → \`${INFINITOK_IPA}\`"
-            echo "- **ASJTok** \`${ASJTOK_VERSION}\` → \`${ASJTOK_IPA}\`"
+            echo "- **${SELECTED_TWEAK}** \`${SELECTED_VERSION}\` → \`${SELECTED_IPA}\`"
             echo
             echo '### 🚀 Release'
             echo
-            echo "Release \`${RELEASE_TAG}\` has been created: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases"
+            echo "Release \`${RELEASE_TAG}\` has been updated: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases"
           } >> "$GITHUB_STEP_SUMMARY"

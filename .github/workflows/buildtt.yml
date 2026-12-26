@@ -8,39 +8,43 @@ on:
         default: ""
         required: true
         type: string
-
       display_name:
         description: "App Name (Optional)"
         default: "TikTok"
-        required: true
+        required: false
         type: string
-
       bundle_id:
         description: "Bundle ID (Optional)"
         default: "com.zhiliaoapp.musically"
         required: false
         type: string
-
-      tweak:
-        description: "Tweak to build"
-        default: ""
-        required: true
-        type: choice
-        options:
-          - GTok
-          - Infinitok
-          - ASJTok
+      gtok:
+        description: "GTok"
+        default: true
+        required: false
+        type: boolean
+      infinitok:
+        description: "Infinitok"
+        default: false
+        required: false
+        type: boolean
+      asjtok:
+        description: "ASJTok"
+        default: false
+        required: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build IPA
+    if: inputs.gtok || inputs.infinitok || inputs.asjtok
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
@@ -50,17 +54,15 @@ jobs:
       ZXPI_MIN_IOS: '14.0'
 
     steps:
-      - name: Hide Sensitive Inputs
-        uses: levibostian/action-hide-sensitive-inputs@v1
-        with:
-          exclude_inputs: display_name,bundle_id
+      - name: Hide IPA URL
+        run: echo "::add-mask::$(jq -r '.inputs.ipa_url' "$GITHUB_EVENT_PATH")"
 
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Download and Validate IPA
+      - name: Download IPA
         env:
           IPA_URL: ${{ inputs.ipa_url }}
         run: |
@@ -69,69 +71,62 @@ jobs:
             if wget --quiet --no-verbose --tries=3 --waitretry=2 -O "$2" "$1"; then
               return 0
             fi
-            echo "::warning::wget failed for $2, retrying with curl"
             rm -f "$2"
             curl --fail --location --silent --show-error --retry 3 --retry-delay 2 -o "$2" "$1"
           }
           download "$IPA_URL" app.ipa
-          file_type=$(file --mime-type -b app.ipa)
-          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
-            echo "::error::Validation failed: The downloaded file is not a valid IPA. Detected type: $file_type."
-            exit 1
-          fi
+          unzip -tq app.ipa
 
       - name: Get App Version
         run: |
           plist_entry="$(unzip -Z1 app.ipa | grep -m1 -E '^Payload/[^/]+\.app/Info\.plist$' || true)"
-          if [[ -z "$plist_entry" ]]; then
-            echo "::error::Could not find app bundle in Payload/"
-            exit 1
-          fi
+          [[ -n "$plist_entry" ]] || exit 1
           plist_dir="$RUNNER_TEMP/appplist"
           mkdir -p "$plist_dir"
           unzip -q -j -o app.ipa "$plist_entry" -d "$plist_dir"
           version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist_dir/Info.plist" | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
           rm -rf "$plist_dir"
-          if [[ -z "$version" ]]; then
-            echo "::error::Could not read CFBundleShortVersionString from the IPA's Info.plist"
-            exit 1
-          fi
+          [[ -n "$version" ]] || exit 1
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Discover Tweaks
+      - name: Resolve Tweaks
         env:
-          SELECTED_TWEAK: ${{ inputs.tweak }}
+          BUILD_GTOK: ${{ inputs.gtok }}
+          BUILD_INFINITOK: ${{ inputs.infinitok }}
+          BUILD_ASJTOK: ${{ inputs.asjtok }}
         run: |
           shopt -s nullglob
-          case "$SELECTED_TWEAK" in
-            "GTok")
-              files=(resources/com.gtok.rootless_*.deb)
-              DEB_FILE="${files[0]}"
-              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')
-              ;;
-            "Infinitok")
-              files=(resources/com.mod4.infinitok_*.deb)
-              DEB_FILE="${files[0]}"
-              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')
-              ;;
-            "ASJTok")
-              files=(resources/ASJTok-*.deb)
-              DEB_FILE="${files[0]}"
-              VERSION=$(echo "$DEB_FILE" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')
-              ;;
-          esac
-          VERSION="$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._+~-' '_')"
-          echo "SELECTED_DEB=$DEB_FILE" >> "$GITHUB_ENV"
-          echo "SELECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "SELECTED_TWEAK=$SELECTED_TWEAK" >> "$GITHUB_ENV"
-          echo "Selected $SELECTED_TWEAK → $DEB_FILE (v$VERSION)"
+          list="$RUNNER_TEMP/tweaks.tsv"
+          : > "$list"
+
+          add_tweak() {
+            [[ -f "$2" ]] || exit 1
+            version="$(printf '%s' "$3" | tr -c 'A-Za-z0-9._+~-' '_')"
+            printf '%s\t%s\t%s\n' "$1" "$2" "$version" >> "$list"
+            echo "Selected tweak: $1 → $2 (v$version)"
+          }
+
+          if [[ "$BUILD_GTOK" == "true" ]]; then
+            files=(resources/com.gtok.rootless_*.deb)
+            add_tweak "GTok" "${files[0]}" "$(echo "${files[0]}" | sed -E 's/.*com\.gtok\.rootless_([^_]+)_iphoneos-arm64\.deb/\1/')"
+          fi
+
+          if [[ "$BUILD_INFINITOK" == "true" ]]; then
+            files=(resources/com.mod4.infinitok_*.deb)
+            add_tweak "Infinitok" "${files[0]}" "$(echo "${files[0]}" | sed -E 's/.*com\.mod4\.infinitok_([^_]+)_iphoneos-arm64.*/\1/')"
+          fi
+
+          if [[ "$BUILD_ASJTOK" == "true" ]]; then
+            files=(resources/ASJTok-*.deb)
+            add_tweak "ASJTok" "${files[0]}" "$(echo "${files[0]}" | sed -E 's/.*ASJTok-([0-9.]+)_.*/\1/')"
+          fi
 
       - name: Cache zxPluginsInject
         id: zx_cache
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/zxPluginsInject.dylib
-          key: zxPluginsInject-${{ runner.os }}-v1
+          key: zxPluginsInject-${{ runner.os }}-${{ env.SDK_VERSION }}-${{ env.ZXPI_MIN_IOS }}-v1
 
       - name: Install Dependencies
         if: steps.zx_cache.outputs.cache-hit != 'true'
@@ -149,7 +144,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/theos
-          key: theos-${{ runner.os }}
+          key: theos-${{ runner.os }}-${{ env.SDK_VERSION }}
 
       - name: Install Theos
         if: steps.zx_cache.outputs.cache-hit != 'true' && steps.theos_cache.outputs.cache-hit != 'true'
@@ -185,15 +180,12 @@ jobs:
       - name: Clone OpenTikTokSafariExtension
         run: |
           git clone --quiet --depth=1 https://github.com/BillyCurtis/OpenTikTokSafariExtension.git
-          if [[ ! -d "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" ]]; then
-            echo "::error::OpenTikTokSafariExtension.appex not found after clone!"
-            exit 1
-          fi
+          [[ -d "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex" ]] || exit 1
 
       - name: Inject Into IPAs
         env:
-          DISPLAY_NAME: ${{ inputs.display_name }}
-          BUNDLE_ID_INPUT: ${{ inputs.bundle_id }}
+          DISPLAY_NAME: ${{ inputs.display_name || 'TikTok' }}
+          BUNDLE_ID: ${{ inputs.bundle_id || 'com.zhiliaoapp.musically' }}
         run: |
           set -euo pipefail
 
@@ -201,77 +193,58 @@ jobs:
             "zxPluginsInject.dylib"
             "OpenTikTokSafariExtension/OpenTikTokSafariExtension.appex"
           )
-          for f in "${common_files[@]}"; do
-            if [[ ! -e "$f" ]]; then
-              echo "::error::Required file $f not found!"
-              exit 1
-            fi
-          done
-
-          bundle_id="${BUNDLE_ID_INPUT:-com.zhiliaoapp.musically}"
           safe_name="$(printf '%s' "$DISPLAY_NAME" | tr ' /' '__')"
-          if [[ -z "$safe_name" ]]; then
-            safe_name="TikTok"
-          fi
 
-          inject_one() {
-            local deb="$1" version="$2" label="$3" var="$4"
+          ipa_list="$RUNNER_TEMP/ipa_list.txt"
+          : > "$ipa_list"
 
-            if [[ ! -e "$deb" ]]; then
-              echo "::error::Tweak file $deb not found!"
-              exit 1
-            fi
-
-            local ipa_name="${safe_name}_${APP_VERSION}_${label}_${version}.ipa"
-
-            echo "::group::Building $label IPA → $ipa_name"
+          while IFS=$'\t' read -r TWEAK DEB_FILE TWEAK_VERSION; do
+            ipa_name="${safe_name}_${APP_VERSION}_${TWEAK}_${TWEAK_VERSION}.ipa"
+            echo "::group::Building $ipa_name"
             cyan -i app.ipa \
               -o "$ipa_name" \
-              -f "${common_files[@]}" "$deb" \
+              -f "${common_files[@]}" "$DEB_FILE" \
               -n "$DISPLAY_NAME" \
-              -b "$bundle_id"
+              -b "$BUNDLE_ID" </dev/null
             echo "::endgroup::"
+            [[ -f "$ipa_name" ]] || exit 1
+            echo "$ipa_name" >> "$ipa_list"
+          done < "$RUNNER_TEMP/tweaks.tsv"
 
-            if [[ ! -f "$ipa_name" ]]; then
-              echo "::error::Build failed: $ipa_name was not produced"
-              exit 1
-            fi
+          echo "IPA_LIST=$ipa_list" >> "$GITHUB_ENV"
 
-            echo "${var}=${ipa_name}" >> "$GITHUB_ENV"
-            echo "Built: $ipa_name"
-          }
-
-          inject_one "$SELECTED_DEB" "$SELECTED_VERSION" "$SELECTED_TWEAK" SELECTED_IPA
-
-      - name: Create Release
+      - name: Create or Update Release
         env:
           GH_TOKEN: ${{ github.token }}
-          DISPLAY_NAME: ${{ inputs.display_name }}
-          TWEAK: ${{ inputs.tweak }}
+          DISPLAY_NAME: ${{ inputs.display_name || 'TikTok' }}
         run: |
           tag="tt-ipa-${APP_VERSION}"
-          title="${DISPLAY_NAME}_${APP_VERSION}"
-
-          files=("$SELECTED_IPA")
           safe_name="$(printf '%s' "$DISPLAY_NAME" | tr ' /' '__')"
 
-          if gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release_assets.txt" 2>/dev/null; then
-            while IFS= read -r old_asset; do
-              gh release delete-asset "$tag" "$old_asset" --yes
-            done < <(grep -F "${safe_name}_${APP_VERSION}_${TWEAK}_" "$RUNNER_TEMP/release_assets.txt" | grep -E '\.ipa$' || true)
-          fi
+          files=()
+          while IFS= read -r f; do
+            files+=("$f")
+          done < "$IPA_LIST"
 
           if gh release view "$tag" >/dev/null 2>&1; then
+            assets="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+            while IFS=$'\t' read -r TWEAK _ _; do
+              prefix="${safe_name}_${APP_VERSION}_${TWEAK}_"
+              while IFS= read -r old_asset; do
+                if [[ "$old_asset" == "$prefix"*.ipa ]]; then
+                  gh release delete-asset "$tag" "$old_asset" --yes </dev/null
+                fi
+              done <<<"$assets"
+            done < "$RUNNER_TEMP/tweaks.tsv"
             gh release upload "$tag" "${files[@]}" --clobber
           else
             gh release create "$tag" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "$title" \
+              --title "${DISPLAY_NAME}_${APP_VERSION}" \
               "${files[@]}"
           fi
 
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "Updated release: $tag"
 
       - name: Update AltStore Source JSON
         env:
@@ -301,11 +274,13 @@ jobs:
           {
             echo '### 🛠️ Build IPA Complete!'
             echo
-            echo '### Built IPA'
-            echo
-            echo "- **${SELECTED_TWEAK}** \`${SELECTED_VERSION}\` → \`${SELECTED_IPA}\`"
-            echo
             echo '### 🚀 Release'
             echo
-            echo "Release \`${RELEASE_TAG}\` has been updated: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases"
+            echo "Release \`${RELEASE_TAG}\` has been updated with:"
+            echo
+            while IFS= read -r f; do
+              echo "- \`$f\`"
+            done < "$IPA_LIST"
+            echo
+            echo "View it here: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases"
           } >> "$GITHUB_STEP_SUMMARY"
